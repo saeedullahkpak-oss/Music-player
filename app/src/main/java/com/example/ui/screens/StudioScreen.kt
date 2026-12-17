@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -105,6 +107,8 @@ fun StudioScreen(
     playbackState: PlaybackState,
     lyricsState: LyricsUiState,
     settings: UserSettings,
+    isCurrentFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -150,6 +154,8 @@ fun StudioScreen(
                         item = item,
                         playbackState = playbackState,
                         networkMode = settings.networkMode,
+                        isFavorite = isCurrentFavorite,
+                        onToggleFavorite = onToggleFavorite,
                         onTogglePlayPause = onTogglePlayPause,
                         onSeekTo = onSeekTo,
                         onSkipNext = onSkipNext,
@@ -191,6 +197,8 @@ fun StudioScreen(
                     item = item,
                     playbackState = playbackState,
                     networkMode = settings.networkMode,
+                    isFavorite = isCurrentFavorite,
+                    onToggleFavorite = onToggleFavorite,
                     onTogglePlayPause = onTogglePlayPause,
                     onSeekTo = onSeekTo,
                     onSkipNext = onSkipNext,
@@ -300,6 +308,8 @@ private fun PlayerDeckCard(
     item: NowPlayingItem,
     playbackState: PlaybackState,
     networkMode: NetworkMode,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -373,6 +383,18 @@ private fun PlayerDeckCard(
                 }
 
                 Row {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("studio_favorite_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+                            tint = if (isFavorite) LiveCoral else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(
                         onClick = onOpenEqualizer,
                         modifier = Modifier

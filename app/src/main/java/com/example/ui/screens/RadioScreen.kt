@@ -27,11 +27,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.SportsCricket
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -62,6 +65,7 @@ import com.example.R
 import com.example.data.model.NetworkMode
 import com.example.data.model.NowPlayingItem
 import com.example.data.model.PlaybackState
+import com.example.data.model.RadioCategory
 import com.example.data.model.RadioStation
 import com.example.data.network.RadioRepository
 import com.example.ui.theme.ElectricCyan
@@ -80,13 +84,16 @@ fun RadioScreen(
     radioState: RadioUiState,
     networkMode: NetworkMode,
     favoriteIds: Set<String>,
+    favoriteStations: List<RadioStation>,
     playbackState: PlaybackState,
+    onSelectCategory: (RadioCategory) -> Unit,
     onToggleSlowInternet: (Boolean) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCountry: (String?) -> Unit,
     onSelectGenre: (String?) -> Unit,
     onToggleFavoritesOnly: () -> Unit,
-    onToggleFavoriteStation: (String) -> Unit,
+    onSetFavoritesOnly: (Boolean) -> Unit,
+    onToggleFavoriteStation: (RadioStation) -> Unit,
     onRefresh: () -> Unit,
     onPlayStation: (RadioStation) -> Unit,
     modifier: Modifier = Modifier
@@ -94,7 +101,21 @@ fun RadioScreen(
     val isSlowNetEnabled = networkMode == NetworkMode.SLOW_INTERNET
     val activeStationId = (playbackState.currentItem as? NowPlayingItem.Radio)?.station?.stationUuid
     val displayedStations = if (radioState.showFavoritesOnly) {
-        radioState.stations.filter { it.stationUuid in favoriteIds }
+        val mergedFavorites = (favoriteStations +
+            radioState.stations.filter { it.stationUuid in favoriteIds } +
+            radioState.quickTuneStations.filter { it.stationUuid in favoriteIds }
+        ).distinctBy { it.stationUuid }
+        val q = radioState.searchQuery.trim()
+        if (q.isBlank()) {
+            mergedFavorites
+        } else {
+            mergedFavorites.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.country.contains(q, ignoreCase = true) ||
+                    it.state.contains(q, ignoreCase = true) ||
+                    it.tags.contains(q, ignoreCase = true)
+            }
+        }
     } else {
         radioState.stations
     }
@@ -150,7 +171,7 @@ fun RadioScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "WORLDWIDE LIVE FM",
+                                        text = "GLOBAL • PAKISTAN REGIONAL • NEWS • CRICKET",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = LiveCoral
                                     )
@@ -159,13 +180,13 @@ fun RadioScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Global FM • Zero-Stutter",
+                            text = "Worldwide FM • Zero-Stutter",
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color.White
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Live radio stations from Pakistan, India, Afghanistan, Arab world, Europe & USA—engineered to stream smoothly even on slow 2G/3G networks.",
+                            text = "Global FM, Regional Radio all over Pakistan (Punjab, Sindh, KPK, Balochistan, AJK & GB), Pakistani TV News, and Cricket commentary.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.82f)
                         )
@@ -218,116 +239,252 @@ fun RadioScreen(
             }
         }
 
+        // Category Grid (2x2): All FM, Pakistan FM, PK TV News, Cricket & Sports
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RadioCategory.entries.chunked(2).forEach { rowCategories ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowCategories.forEach { category ->
+                            val selected = category == radioState.selectedCategory
+                            val catAccent = when (category) {
+                                RadioCategory.ALL -> StudioAmber
+                                RadioCategory.PK_REGIONAL -> SignalEmerald
+                                RadioCategory.PK_TV_NEWS -> ElectricCyan
+                                RadioCategory.SPORTS_CRICKET -> LiveCoral
+                            }
+                            val icon = when (category) {
+                                RadioCategory.ALL -> Icons.Rounded.Radio
+                                RadioCategory.PK_REGIONAL -> Icons.Rounded.LocationOn
+                                RadioCategory.PK_TV_NEWS -> Icons.Rounded.Newspaper
+                                RadioCategory.SPORTS_CRICKET -> Icons.Rounded.SportsCricket
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) catAccent.copy(alpha = 0.18f) else StudioCard,
+                                border = BorderStroke(1.dp, if (selected) catAccent else StudioBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectCategory(category) }
+                                    .testTag("radio_category_${category.name.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 11.dp, horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = category.title,
+                                        tint = if (selected) catAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = category.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) catAccent else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Text(
-                    text = "Quick Tune Low-Bitrate World FM",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = StudioAmber
+                    text = radioState.selectedCategory.subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when (radioState.selectedCategory) {
+                        RadioCategory.ALL -> StudioAmber
+                        RadioCategory.PK_REGIONAL -> SignalEmerald
+                        RadioCategory.PK_TV_NEWS -> ElectricCyan
+                        RadioCategory.SPORTS_CRICKET -> LiveCoral
+                    }
                 )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(radioState.quickTuneStations, key = { it.stationUuid }) { station ->
-                        val isPlaying = station.stationUuid == activeStationId
-                        QuickTuneCard(
-                            station = station,
-                            isActive = isPlaying,
-                            onClick = { onPlayStation(station) }
-                        )
+            }
+        }
+
+        if (radioState.selectedCategory == RadioCategory.ALL) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Quick Tune Low-Bitrate World FM",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = StudioAmber
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(radioState.quickTuneStations, key = { it.stationUuid }) { station ->
+                            val isPlaying = station.stationUuid == activeStationId
+                            QuickTuneCard(
+                                station = station,
+                                isActive = isPlaying,
+                                onClick = { onPlayStation(station) }
+                            )
+                        }
                     }
                 }
             }
         }
 
+        // Station List vs Favorites List switcher
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = radioState.searchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = { Text("Search FM station or city...") },
+                FilterChip(
+                    selected = !radioState.showFavoritesOnly,
+                    onClick = { onSetFavoritesOnly(false) },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null)
+                        Icon(
+                            imageVector = Icons.Rounded.Radio,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
                     },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = StudioAmber,
-                        unfocusedBorderColor = StudioBorder,
-                        focusedContainerColor = StudioCard,
-                        unfocusedContainerColor = StudioCard
+                    label = { Text("All Stations") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StudioAmber.copy(alpha = 0.2f),
+                        selectedLabelColor = StudioAmber
                     ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("radio_search_input")
+                    modifier = Modifier.testTag("radio_all_stations_button")
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (radioState.showFavoritesOnly) LiveCoral.copy(alpha = 0.2f) else StudioCard,
-                    border = BorderStroke(
-                        1.dp,
-                        if (radioState.showFavoritesOnly) LiveCoral else StudioBorder
-                    )
-                ) {
-                    IconButton(
-                        onClick = onToggleFavoritesOnly,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("radio_favorites_filter_button")
-                    ) {
+                FilterChip(
+                    selected = radioState.showFavoritesOnly,
+                    onClick = onToggleFavoritesOnly,
+                    leadingIcon = {
                         Icon(
                             imageVector = if (radioState.showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Filter favorite stations",
-                            tint = if (radioState.showFavoritesOnly) LiveCoral else MaterialTheme.colorScheme.onSurfaceVariant
+                            contentDescription = null,
+                            tint = if (radioState.showFavoritesOnly) LiveCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
                         )
-                    }
-                }
+                    },
+                    label = { Text("Favorites (${favoriteIds.size})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = LiveCoral.copy(alpha = 0.2f),
+                        selectedLabelColor = LiveCoral
+                    ),
+                    modifier = Modifier.testTag("radio_favorites_filter_button")
+                )
             }
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(
+                value = radioState.searchQuery,
+                onValueChange = onSearchChange,
+                placeholder = {
+                    Text(
+                        when (radioState.selectedCategory) {
+                            RadioCategory.ALL -> "Search FM station or city..."
+                            RadioCategory.PK_REGIONAL -> "Search Lahore, Karachi, Peshawar, Quetta, Multan..."
+                            RadioCategory.PK_TV_NEWS -> "Search Geo, ARY, Samaa, Dunya, Dawn, PBC..."
+                            RadioCategory.SPORTS_CRICKET -> "Search Cricket, PSL, IPL, talkSPORT, Football..."
+                        }
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Search, contentDescription = null)
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = StudioAmber,
+                    unfocusedBorderColor = StudioBorder,
+                    focusedContainerColor = StudioCard,
+                    unfocusedContainerColor = StudioCard
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("radio_search_input")
+            )
+        }
+
+        if (radioState.selectedCategory == RadioCategory.PK_REGIONAL) {
+            item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RadioRepository.countryFilters.forEach { filter ->
-                        val selected = filter.code == radioState.selectedCountryCode
+                    RadioRepository.pakistanRegionFilters.forEach { region ->
+                        val selected = region.tag == radioState.selectedGenreTag
                         FilterChip(
                             selected = selected,
-                            onClick = { onSelectCountry(filter.code) },
-                            label = { Text(filter.label) },
+                            onClick = { onSelectGenre(region.tag) },
+                            label = { Text(region.label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = StudioAmber.copy(alpha = 0.2f),
-                                selectedLabelColor = StudioAmber
+                                selectedContainerColor = SignalEmerald.copy(alpha = 0.2f),
+                                selectedLabelColor = SignalEmerald
                             ),
-                            modifier = Modifier.testTag("country_chip_${filter.label}")
+                            modifier = Modifier.testTag("pk_region_chip_${region.label}")
                         )
                     }
                 }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RadioRepository.genreFilters.forEach { genre ->
-                        val selected = genre.tag == radioState.selectedGenreTag
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectGenre(genre.tag) },
-                            label = { Text(genre.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ElectricCyan.copy(alpha = 0.16f),
-                                selectedLabelColor = ElectricCyan
-                            ),
-                            modifier = Modifier.testTag("genre_chip_${genre.label}")
-                        )
+            }
+        } else if (radioState.selectedCategory != RadioCategory.PK_TV_NEWS) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RadioRepository.countryFilters.forEach { filter ->
+                            val selected = filter.code == radioState.selectedCountryCode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectCountry(filter.code) },
+                                label = { Text(filter.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioAmber.copy(alpha = 0.2f),
+                                    selectedLabelColor = StudioAmber
+                                ),
+                                modifier = Modifier.testTag("country_chip_${filter.label}")
+                            )
+                        }
+                    }
+
+                    val subFilters = if (radioState.selectedCategory == RadioCategory.SPORTS_CRICKET) {
+                        RadioRepository.sportSubFilters
+                    } else {
+                        RadioRepository.genreFilters
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        subFilters.forEach { filter ->
+                            val selected = filter.tag == radioState.selectedGenreTag
+                            val chipColor = if (radioState.selectedCategory == RadioCategory.SPORTS_CRICKET) {
+                                LiveCoral
+                            } else {
+                                ElectricCyan
+                            }
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectGenre(filter.tag) },
+                                label = { Text(filter.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = chipColor.copy(alpha = 0.18f),
+                                    selectedLabelColor = chipColor
+                                ),
+                                modifier = Modifier.testTag("genre_chip_${filter.label}")
+                            )
+                        }
                     }
                 }
             }
@@ -342,10 +499,22 @@ fun RadioScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = StudioAmber)
+                        CircularProgressIndicator(
+                            color = when (radioState.selectedCategory) {
+                                RadioCategory.ALL -> StudioAmber
+                                RadioCategory.PK_REGIONAL -> SignalEmerald
+                                RadioCategory.PK_TV_NEWS -> ElectricCyan
+                                RadioCategory.SPORTS_CRICKET -> LiveCoral
+                            }
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Tuning global FM frequencies...",
+                            text = when (radioState.selectedCategory) {
+                                RadioCategory.ALL -> "Tuning global FM frequencies..."
+                                RadioCategory.PK_REGIONAL -> "Loading Regional FM across all of Pakistan..."
+                                RadioCategory.PK_TV_NEWS -> "Loading Pakistani TV & Urdu News audio channels..."
+                                RadioCategory.SPORTS_CRICKET -> "Loading live Cricket & Sports commentary..."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -378,8 +547,44 @@ fun RadioScreen(
                     }
                 }
             }
+        } else if (radioState.showFavoritesOnly && displayedStations.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = StudioCard,
+                    border = BorderStroke(1.dp, StudioBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            tint = LiveCoral,
+                            modifier = Modifier.size(38.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "No Favorite FM Stations Yet",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Tap the heart icon on any FM Radio, Pakistan Regional, TV News, or Cricket station to add it here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(onClick = { onSetFavoritesOnly(false) }) {
+                            Text("Browse FM Stations", color = StudioAmber)
+                        }
+                    }
+                }
+            }
         } else {
-            items(displayedStations, key = { it.stationUuid }) { station ->
+            items(displayedStations, key = { it.stationUuid.ifBlank { it.streamUrl } }) { station ->
                 val isCurrent = station.stationUuid == activeStationId
                 val isFav = station.stationUuid in favoriteIds
                 RadioStationCard(
@@ -387,7 +592,7 @@ fun RadioScreen(
                     isCurrent = isCurrent,
                     isPlaying = isCurrent && playbackState.isPlaying,
                     isFavorite = isFav,
-                    onToggleFavorite = { onToggleFavoriteStation(station.stationUuid) },
+                    onToggleFavorite = { onToggleFavoriteStation(station) },
                     onClick = { onPlayStation(station) }
                 )
             }
@@ -514,6 +719,10 @@ private fun RadioStationCard(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = buildString {
+                        if (station.state.isNotBlank()) {
+                            append(station.state)
+                            append(" • ")
+                        }
                         append(station.country.ifBlank { "Global" })
                         if (station.tags.isNotBlank()) {
                             append(" • ")

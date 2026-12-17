@@ -46,6 +46,7 @@ class PlayerController(private val context: Context) {
     private val itemRegistry = mutableMapOf<String, NowPlayingItem>()
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var pendingPlaybackAction: (() -> Unit)? = null
 
     var onTrackOrStreamMetadataChanged: ((NowPlayingItem, String?) -> Unit)? = null
 
@@ -62,6 +63,8 @@ class PlayerController(private val context: Context) {
                     attachListener(controller)
                     startProgressTicker()
                     syncStateFromPlayer(controller)
+                    pendingPlaybackAction?.invoke()
+                    pendingPlaybackAction = null
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to connect MediaController", e)
                 }
@@ -81,6 +84,7 @@ class PlayerController(private val context: Context) {
     fun playTracks(tracks: List<MusicTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         val controller = mediaController ?: run {
+            pendingPlaybackAction = { playTracks(tracks, startIndex) }
             connect()
             return
         }
@@ -129,6 +133,7 @@ class PlayerController(private val context: Context) {
 
     fun playRadioStation(station: RadioStation) {
         val controller = mediaController ?: run {
+            pendingPlaybackAction = { playRadioStation(station) }
             connect()
             return
         }

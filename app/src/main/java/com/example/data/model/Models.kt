@@ -1,7 +1,6 @@
 package com.example.data.model
 
 import com.squareup.moshi.Json
-import com.squareup.moshi.JsonClass
 
 data class MusicTrack(
     val id: String,
@@ -18,7 +17,6 @@ data class MusicTrack(
     val isRemoteUrl: Boolean = false
 )
 
-@JsonClass(generateAdapter = true)
 data class RadioStation(
     @Json(name = "stationuuid") val stationUuid: String = "",
     @Json(name = "name") val name: String = "",
@@ -26,6 +24,7 @@ data class RadioStation(
     @Json(name = "url") val url: String = "",
     @Json(name = "country") val country: String = "",
     @Json(name = "countrycode") val countryCode: String = "",
+    @Json(name = "state") val state: String = "",
     @Json(name = "language") val language: String = "",
     @Json(name = "tags") val tags: String = "",
     @Json(name = "bitrate") val bitrate: Int = 0,
@@ -95,6 +94,13 @@ enum class EqPreset(val displayName: String, val bassBoostPermille: Short) {
     ROCK("Rock Live", 450),
     JAZZ("Warm Acoustic", 300),
     NIGHT_FM("Night FM", 250)
+}
+
+enum class RadioCategory(val title: String, val subtitle: String) {
+    ALL("All FM", "Global live FM radio"),
+    PK_REGIONAL("Pakistan FM", "Regional FM all over Pakistan"),
+    PK_TV_NEWS("PK TV News", "Pakistani TV News & Urdu audio channels"),
+    SPORTS_CRICKET("Cricket & Sports", "Live Cricket, Football & Sports radio")
 }
 
 data class LyricLine(

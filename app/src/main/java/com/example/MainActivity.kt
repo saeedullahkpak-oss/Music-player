@@ -181,9 +181,17 @@ private fun AuraWaveApp(
     val filteredTracks = remember(
         libraryState.tracks,
         libraryState.searchQuery,
-        libraryState.selectedFormat
+        libraryState.selectedFormat,
+        libraryState.showFavoritesOnly,
+        settings.favoriteTrackIds
     ) {
         viewModel.filteredLibraryTracks()
+    }
+
+    val isCurrentFavorite = when (val item = playbackState.currentItem) {
+        is NowPlayingItem.LocalTrack -> item.track.id in settings.favoriteTrackIds
+        is NowPlayingItem.Radio -> item.station.stationUuid in settings.favoriteStationIds
+        null -> false
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -272,12 +280,17 @@ private fun AuraWaveApp(
                         when (currentTab) {
                             AuraTab.MUSIC -> LibraryScreen(
                                 tracks = filteredTracks,
+                                totalTrackCount = libraryState.tracks.size,
+                                favoriteTrackIds = settings.favoriteTrackIds,
+                                showFavoritesOnly = libraryState.showFavoritesOnly,
                                 isScanning = libraryState.isScanning,
                                 searchQuery = libraryState.searchQuery,
                                 selectedFormat = libraryState.selectedFormat,
                                 playbackState = playbackState,
                                 onSearchChange = viewModel::updateLibrarySearch,
                                 onFormatChange = viewModel::updateLibraryFormatFilter,
+                                onToggleShowFavoritesOnly = viewModel::setLibraryFavoritesOnly,
+                                onToggleFavoriteTrack = viewModel::toggleFavoriteTrack,
                                 onImportAudioFiles = {
                                     pickAudioLauncher.launch(arrayOf("audio/*"))
                                 },
@@ -304,7 +317,9 @@ private fun AuraWaveApp(
                                 radioState = radioState,
                                 networkMode = settings.networkMode,
                                 favoriteIds = settings.favoriteStationIds,
+                                favoriteStations = settings.favoriteStations,
                                 playbackState = playbackState,
+                                onSelectCategory = viewModel::selectRadioCategory,
                                 onToggleSlowInternet = viewModel::setSlowInternetMode,
                                 onSearchChange = { q ->
                                     viewModel.refreshRadioStations(query = q)
@@ -316,6 +331,7 @@ private fun AuraWaveApp(
                                     viewModel.refreshRadioStations(genreTag = tag)
                                 },
                                 onToggleFavoritesOnly = viewModel::toggleFavoritesFilter,
+                                onSetFavoritesOnly = viewModel::setRadioFavoritesOnly,
                                 onToggleFavoriteStation = viewModel::toggleFavoriteStation,
                                 onRefresh = { viewModel.refreshRadioStations() },
                                 onPlayStation = { station ->
@@ -328,6 +344,8 @@ private fun AuraWaveApp(
                                 playbackState = playbackState,
                                 lyricsState = lyricsState,
                                 settings = settings,
+                                isCurrentFavorite = isCurrentFavorite,
+                                onToggleFavorite = viewModel::toggleCurrentItemFavorite,
                                 onTogglePlayPause = viewModel::togglePlayPause,
                                 onSeekTo = viewModel::seekTo,
                                 onSkipNext = viewModel::skipNext,

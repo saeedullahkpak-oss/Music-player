@@ -133,11 +133,19 @@ class PlaybackService : MediaSessionService() {
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
-                val req = chain.request().newBuilder()
-                    .header("Icy-MetaData", "1")
-                    .header("User-Agent", "AuraWaveAndroid/1.0")
-                    .build()
-                chain.proceed(req)
+                val original = chain.request()
+                val path = original.url.encodedPath.lowercase()
+                val isHls = path.endsWith(".m3u8") || path.endsWith(".m3u") ||
+                    path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".mpd")
+                val builder = original.newBuilder()
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                    )
+                if (!isHls) {
+                    builder.header("Icy-MetaData", "1")
+                }
+                chain.proceed(builder.build())
             }
             .build()
 
@@ -171,6 +179,10 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
+                trackSelectionParameters = trackSelectionParameters
+                    .buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
                 addListener(object : Player.Listener {
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
                         AudioFxBridge.attachAudioSession(audioSessionId)

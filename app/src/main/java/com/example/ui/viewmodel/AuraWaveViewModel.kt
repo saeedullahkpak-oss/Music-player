@@ -17,6 +17,7 @@ import com.example.data.model.MusicTrack
 import com.example.data.model.NetworkMode
 import com.example.data.model.NowPlayingItem
 import com.example.data.model.PlaybackState
+import com.example.data.model.RadioCategory
 import com.example.data.model.RadioStation
 import com.example.data.model.TranslationLanguage
 import com.example.data.network.RadioRepository
@@ -36,6 +37,7 @@ import kotlinx.coroutines.launch
 private const val TAG = "AuraWaveViewModel"
 
 data class RadioUiState(
+    val selectedCategory: RadioCategory = RadioCategory.ALL,
     val stations: List<RadioStation> = emptyList(),
     val quickTuneStations: List<RadioStation> = RadioRepository.curatedGlobalStations,
     val isLoading: Boolean = false,
@@ -51,6 +53,7 @@ data class LibraryUiState(
     val isScanning: Boolean = false,
     val searchQuery: String = "",
     val selectedFormat: String = "ALL",
+    val showFavoritesOnly: Boolean = false,
     val hasScannedDevice: Boolean = false
 )
 
@@ -81,6 +84,7 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
     private var lyricsJob: Job? = null
+    private var radioJob: Job? = null
     private var lastAutoCaughtKey: String? = null
 
     init {
@@ -206,6 +210,24 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
         _libraryState.update { it.copy(selectedFormat = format) }
     }
 
+    fun setLibraryFavoritesOnly(showFavorites: Boolean) {
+        _libraryState.update { it.copy(showFavoritesOnly = showFavorites) }
+    }
+
+    fun toggleFavoriteTrack(trackId: String) {
+        viewModelScope.launch {
+            preferences.toggleFavoriteTrack(trackId)
+        }
+    }
+
+    fun toggleCurrentItemFavorite() {
+        when (val item = playbackState.value.currentItem) {
+            is NowPlayingItem.LocalTrack -> toggleFavoriteTrack(item.track.id)
+            is NowPlayingItem.Radio -> toggleFavoriteStation(item.station)
+            null -> Unit
+        }
+    }
+
     fun playTrack(track: MusicTrack) {
         val currentList = filteredLibraryTracks().ifEmpty { listOf(track) }
         val idx = currentList.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -214,8 +236,10 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
 
     fun filteredLibraryTracks(): List<MusicTrack> {
         val state = _libraryState.value
+        val favIds = settings.value.favoriteTrackIds
         val q = state.searchQuery.trim()
         return state.tracks.filter { track ->
+            val matchesFav = !state.showFavoritesOnly || track.id in favIds
             val matchesQuery = q.isBlank() ||
                 track.title.contains(q, ignoreCase = true) ||
                 track.artist.contains(q, ignoreCase = true) ||
@@ -227,19 +251,43 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
                 "OGG" -> track.formatLabel in listOf("OGG", "OPUS")
                 else -> track.formatLabel.equals(state.selectedFormat, ignoreCase = true)
             }
-            matchesQuery && matchesFormat
+            matchesFav && matchesQuery && matchesFormat
         }
     }
 
+    fun selectRadioCategory(category: RadioCategory) {
+        _radioState.update { it.copy(showFavoritesOnly = false) }
+        val slowOnly = settings.value.networkMode == NetworkMode.SLOW_INTERNET
+        val defaultCountry = when (category) {
+            RadioCategory.PK_REGIONAL,
+            RadioCategory.PK_TV_NEWS -> "PK"
+            else -> null
+        }
+        val defaultTag = when (category) {
+            RadioCategory.SPORTS_CRICKET -> "cricket"
+            else -> null
+        }
+        refreshRadioStations(
+            category = category,
+            query = "",
+            countryCode = defaultCountry,
+            genreTag = defaultTag,
+            slowInternetOnly = slowOnly
+        )
+    }
+
     fun refreshRadioStations(
+        category: RadioCategory = _radioState.value.selectedCategory,
         query: String = _radioState.value.searchQuery,
         countryCode: String? = _radioState.value.selectedCountryCode,
         genreTag: String? = _radioState.value.selectedGenreTag,
         slowInternetOnly: Boolean = settings.value.networkMode == NetworkMode.SLOW_INTERNET
     ) {
-        viewModelScope.launch {
+        radioJob?.cancel()
+        radioJob = viewModelScope.launch {
             _radioState.update {
                 it.copy(
+                    selectedCategory = category,
                     isLoading = true,
                     errorMessage = null,
                     searchQuery = query,
@@ -248,6 +296,7 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val result = radioRepo.fetchStations(
+                category = category,
                 query = query,
                 countryCode = countryCode,
                 genreTag = genreTag,
@@ -272,9 +321,13 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
         _radioState.update { it.copy(showFavoritesOnly = !it.showFavoritesOnly) }
     }
 
-    fun toggleFavoriteStation(stationId: String) {
+    fun setRadioFavoritesOnly(showFavorites: Boolean) {
+        _radioState.update { it.copy(showFavoritesOnly = showFavorites) }
+    }
+
+    fun toggleFavoriteStation(station: RadioStation) {
         viewModelScope.launch {
-            preferences.toggleFavoriteStation(stationId)
+            preferences.toggleFavoriteStation(station)
         }
     }
 
@@ -344,7 +397,6 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
         val trackKey = buildTrackKey(item, icyStreamTitle)
         val lang = settings.value.preferredLanguage
 
-        // Show instant cached lyrics if already detected before
         aiLyricsRepo.getCached(trackKey, lang)?.let { cached ->
             _lyricsState.value = LyricsUiState.Ready(cached)
             lastAutoCaughtKey = trackKey
@@ -356,11 +408,9 @@ class AuraWaveViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        // Avoid redundant calls on identical radio station before ICY metadata arrives if already caught
         if (lastAutoCaughtKey == trackKey) return
         lastAutoCaughtKey = trackKey
 
-        // For live FM radio without ICY title yet, still catch station/show context or wait if already catching
         catchLyricsInternal(item, icyStreamTitle, lang)
     }
 
